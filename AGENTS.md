@@ -10,3 +10,4 @@
 <!-- LOVABLE:END -->
 
 - Owner-role protection and cross-tenant role checks live in the `guard_user_role_change` trigger on `user_roles`; why: RLS alone let managers edit/remove the Proprietário.
+- Profile tenant assignment is guarded by a database trigger; why: profile RLS alone permits self-service tenant reassignment.

@@ -50,6 +50,13 @@
       "when": 1791246041003,
       "tag": "0006_hourly_checkout_frees_room",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795352600621,
+      "tag": "0007_guard_profile_establishment_change",
+      "breakpoints": true
     }
   ]
 }
