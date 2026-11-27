@@ -132,7 +132,6 @@ export const getTeamOverview = createServerFn({ method: "GET" })
 const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().email("Indique um email válido").max(160),
   role: assignableRole,
-  redirectTo: z.string().trim().url().optional(),
 });
 
 export type InviteResult = {
@@ -153,68 +152,7 @@ export const inviteTeamMember = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Procura uma conta existente com este email.
-    let existing: { id: string } | null = null;
-    for (let page = 1; page <= 10 && !existing; page += 1) {
-      const { data: list, error } = await supabaseAdmin.auth.admin.listUsers({
-        page,
-        perPage: 200,
-      });
-      if (error) throw new Error(error.message);
-      const match = (list?.users ?? []).find(
-        (user) => (user.email ?? "").toLowerCase() === data.email,
-      );
-      if (match) existing = { id: match.id };
-      if ((list?.users ?? []).length < 200) break;
-    }
-
-    if (existing) {
-      const { data: targetProfile, error: targetError } = await supabaseAdmin
-        .from("profiles")
-        .select("id, establishment_id")
-        .eq("id", existing.id)
-        .maybeSingle();
-      if (targetError) throw new Error(targetError.message);
-
-      if (targetProfile?.establishment_id && targetProfile.establishment_id !== establishmentId) {
-        throw new Error("Este email já pertence a outro estabelecimento.");
-      }
-
-      if (!targetProfile?.establishment_id) {
-        const { error: linkError } = await supabaseAdmin
-          .from("profiles")
-          .update({ establishment_id: establishmentId })
-          .eq("id", existing.id);
-        if (linkError) throw new Error(linkError.message);
-      }
-
-      const { data: currentRole } = await supabase
-        .from("user_roles")
-        .select("id, role")
-        .eq("establishment_id", establishmentId)
-        .eq("user_id", existing.id)
-        .maybeSingle();
-
-      if (currentRole?.role === "proprietario") {
-        throw new Error("O Proprietário não é gerido por este ecrã.");
-      }
-
-      if (currentRole) {
-        const { error } = await supabase
-          .from("user_roles")
-          .update({ role: data.role })
-          .eq("id", currentRole.id);
-        if (error) throw new Error(error.message);
-      } else {
-        const { error } = await supabase
-          .from("user_roles")
-          .insert({ user_id: existing.id, establishment_id: establishmentId, role: data.role });
-        if (error) throw new Error(error.message);
-      }
-
-      return { outcome: "membro_adicionado", email: data.email };
-    }
-
+    // Nunca procuramos nem ligamos contas existentes: todos os convites ficam pendentes.
     // Sem conta: registamos um convite pendente (aceito automaticamente no registo).
     const { error: inviteError } = await supabase.from("establishment_invites").insert({
       establishment_id: establishmentId,
@@ -232,7 +170,6 @@ export const inviteTeamMember = createServerFn({ method: "POST" })
 
     const { error: mailError } = await supabaseAdmin.auth.admin.inviteUserByEmail(
       data.email,
-      data.redirectTo ? { redirectTo: data.redirectTo } : {},
     );
 
     return {
