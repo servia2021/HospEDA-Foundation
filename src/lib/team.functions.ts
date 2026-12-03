@@ -1,4 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest, getRequestHeader } from "@tanstack/react-start/server";
+import { buildInviteLink, resolveAppOrigin } from "@/lib/app-origin";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isAppRole, type AppRole } from "@/lib/roles";
@@ -135,13 +137,30 @@ const inviteSchema = z.object({
 });
 
 export type InviteResult = {
-  outcome: "membro_adicionado" | "convite_enviado" | "convite_pendente";
+  outcome: "convite_enviado" | "convite_criado";
   email: string;
+  /** Link de aceitação (só para partilha pelo gestor; a aceitação exige email confirmado). */
+  link: string;
+  expiresAt: string;
 };
 
+const INVITE_TTL_DAYS = 7;
+
+function randomToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
- * Convida um utilizador para o estabelecimento ativo.
- * O establishment_id vem sempre do perfil de quem convida — nunca do cliente.
+ * Cria um convite com código de uso único e prazo.
+ * O establishment_id vem do perfil de quem convida; nenhuma conta é ligada aqui.
+ * A ligação só acontece em op_accept_invite, com sessão de email confirmado.
  */
 export const inviteTeamMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -150,16 +169,18 @@ export const inviteTeamMember = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const { establishmentId } = await requireManager({ supabase, userId });
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const token = randomToken();
+    const tokenHash = await sha256Hex(token);
+    const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000).toISOString();
 
-    // Nunca procuramos nem ligamos contas existentes: todos os convites ficam pendentes.
-    // Sem conta: registamos um convite pendente (aceito automaticamente no registo).
     const { error: inviteError } = await supabase.from("establishment_invites").insert({
       establishment_id: establishmentId,
       email: data.email,
       role: data.role,
       invited_by: userId,
       status: "pendente",
+      token_hash: tokenHash,
+      expires_at: expiresAt,
     });
     if (inviteError) {
       if (inviteError.code === "23505" || inviteError.code === "23P01") {
@@ -168,14 +189,35 @@ export const inviteTeamMember = createServerFn({ method: "POST" })
       throw new Error(inviteError.message);
     }
 
-    const { error: mailError } = await supabaseAdmin.auth.admin.inviteUserByEmail(
-      data.email,
-    );
+    const request = getRequest();
+    const requestOrigin = getRequestHeader("origin") ?? (request ? new URL(request.url).origin : null);
+    const link = buildInviteLink(resolveAppOrigin(requestOrigin), token);
+
+    // Email de convite da autenticação (só funciona para quem ainda não tem conta).
+    // O redirectTo é o link construído no servidor a partir da lista de origens permitidas.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: mailError } = await supabaseAdmin.auth.admin.inviteUserByEmail(data.email, {
+      redirectTo: link,
+    });
 
     return {
-      outcome: mailError ? "convite_pendente" : "convite_enviado",
+      outcome: mailError ? "convite_criado" : "convite_enviado",
       email: data.email,
+      link,
+      expiresAt,
     };
+  });
+
+const acceptSchema = z.object({ token: z.string().trim().regex(/^[a-f0-9]{64}$/, "Convite inválido.") });
+
+/** Aceita um convite com a sessão atual (email confirmado e igual ao do convite). */
+export const acceptTeamInvite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => acceptSchema.parse(data))
+  .handler(async ({ context, data }) => {
+    const { error } = await context.supabase.rpc("op_accept_invite", { _token: data.token });
+    if (error) throw new Error(error.message);
+    return { ok: true as const };
   });
 
 const changeRoleSchema = z.object({
@@ -215,51 +257,15 @@ export const updateTeamMemberRole = createServerFn({ method: "POST" })
 
 const removeSchema = z.object({ userId: z.string().uuid() });
 
-/** Remove o acesso de um membro ao estabelecimento (nunca o Proprietário nem a própria conta). */
+/** Remove o acesso de um membro (nunca o Proprietário nem a própria conta), via op_remove_member. */
 export const removeTeamMember = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => removeSchema.parse(data))
   .handler(async ({ context, data }) => {
     const { supabase, userId } = context;
-    const { establishmentId } = await requireManager({ supabase, userId });
-
     if (data.userId === userId) throw new Error("Não pode remover o seu próprio acesso.");
-
-    const { data: rows, error } = await supabase
-      .from("user_roles")
-      .select("id, role")
-      .eq("establishment_id", establishmentId)
-      .eq("user_id", data.userId);
+    const { error } = await supabase.rpc("op_remove_member", { _user_id: data.userId });
     if (error) throw new Error(error.message);
-    if (!rows || rows.length === 0) throw new Error("Membro não encontrado nesta equipa.");
-    if (rows.some((row) => row.role === "proprietario")) {
-      throw new Error("O Proprietário não pode ser removido.");
-    }
-
-    const { error: deleteError } = await supabase
-      .from("user_roles")
-      .delete()
-      .eq("establishment_id", establishmentId)
-      .eq("user_id", data.userId);
-    if (deleteError) throw new Error(deleteError.message);
-
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error: unlinkError } = await supabaseAdmin
-      .from("profiles")
-      .update({ establishment_id: null })
-      .eq("id", data.userId)
-      .eq("establishment_id", establishmentId);
-    if (unlinkError) throw new Error(unlinkError.message);
-
-    await supabase.from("audit_logs").insert({
-      establishment_id: establishmentId,
-      actor_id: userId,
-      action: "equipa.membro_removido",
-      entity: "profiles",
-      entity_id: data.userId,
-      metadata: {},
-    });
-
     return { ok: true as const };
   });
 

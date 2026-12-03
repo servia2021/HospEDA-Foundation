@@ -62,6 +62,7 @@ export function TeamSection() {
   const [email, setEmail] = useState("");
   const [newRole, setNewRole] = useState<AssignableRole>("recepcionista");
   const [pending, setPending] = useState<Pending>(null);
+  const [lastLink, setLastLink] = useState<{ email: string; link: string } | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: TEAM_QUERY_KEY });
 
@@ -69,13 +70,12 @@ export function TeamSection() {
     mutationFn: () => invite({ data: { email, role: newRole } }),
     onSuccess: async (result) => {
       setEmail("");
+      setLastLink({ email: result.email, link: result.link });
       await refresh();
       toast.success(
-        result.outcome === "membro_adicionado"
-          ? `${result.email} foi adicionado à equipa.`
-          : result.outcome === "convite_enviado"
-            ? `Convite enviado por email para ${result.email}.`
-            : `Convite registado para ${result.email}. A pessoa entra ao criar conta com este email.`,
+        result.outcome === "convite_enviado"
+          ? `Convite enviado por email para ${result.email}.`
+          : `Convite criado para ${result.email}. Partilhe o link abaixo.`,
       );
     },
     onError: (e) => toast.error(errorText(e)),
@@ -171,8 +171,30 @@ export function TeamSection() {
           Convidar
         </Button>
       </form>
+
+      {lastLink ? (
+        <div className="mt-3 rounded-xl bg-primary-soft p-3 text-sm text-foreground">
+          <p>
+            Link de convite para <strong>{lastLink.email}</strong> (válido 7 dias, uso único). A
+            pessoa só o consegue aceitar com este email confirmado.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <Input readOnly value={lastLink.link} aria-label="Link de convite" className="text-xs" />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                void navigator.clipboard?.writeText(lastLink.link);
+                toast.success("Link copiado.");
+              }}
+            >
+              Copiar
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <p className="mt-2 text-xs text-muted-foreground">
-        A pessoa entra automaticamente nesta equipa quando criar conta com este email.
+        A pessoa só entra na equipa depois de abrir o link do convite e o aceitar com este email.
       </p>
 
       <h3 className="mt-6 text-sm font-bold text-foreground">Membros</h3>

@@ -94,48 +94,21 @@ export const createEstablishment = createServerFn({ method: "POST" })
       .select("establishment_id")
       .eq("id", userId)
       .maybeSingle();
-
     if (existing?.establishment_id) {
       return { id: existing.establishment_id, alreadyExisted: true as const };
     }
 
-    const { data: created, error: createError } = await supabase
-      .from("establishments")
-      .insert({
-        name: data.name,
-        phone: data.phone,
-        city: data.city,
-        address: data.address || null,
-        currency: data.currency,
-        created_by: userId,
-      })
-      .select("id")
-      .single();
-
-    if (createError) throw new Error(createError.message);
-
-    const { error: roleError } = await supabase
-      .from("user_roles")
-      .insert({ user_id: userId, establishment_id: created.id, role: "proprietario" });
-    if (roleError) throw new Error(roleError.message);
-
-    const { error: profileError } = await supabase
-      .from("profiles")
-      .update({
-        establishment_id: created.id,
-        ...(data.ownerName ? { full_name: data.ownerName } : {}),
-      })
-      .eq("id", userId);
-    if (profileError) throw new Error(profileError.message);
-
-    await supabase.from("audit_logs").insert({
-      establishment_id: created.id,
-      actor_id: userId,
-      action: "establishment.created",
-      entity: "establishments",
-      entity_id: created.id,
-      metadata: { name: data.name, city: data.city },
+    // Uma única operação controlada: estabelecimento + papel Proprietário + perfil + auditoria.
+    const { data: createdId, error } = await supabase.rpc("op_create_establishment", {
+      _name: data.name,
+      _phone: data.phone,
+      _city: data.city,
+      _address: data.address || "",
+      _currency: data.currency,
+      _owner_name: data.ownerName || "",
     });
+    if (error) throw new Error(error.message);
+    const created = { id: createdId as string };
 
     return { id: created.id, alreadyExisted: false as const };
   });

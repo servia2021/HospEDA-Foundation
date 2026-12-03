@@ -11,3 +11,7 @@
 
 - Owner-role protection and cross-tenant role checks live in the `guard_user_role_change` trigger on `user_roles`; why: RLS alone let managers edit/remove the Proprietário.
 - Profile tenant assignment is guarded by a database trigger; why: profile RLS alone permits self-service tenant reassignment.
+- Only `op_accept_invite`, `op_create_establishment`, `op_remove_member` (and `handle_new_user`, which only inserts a profile with no establishment) may write `profiles.establishment_id`; why: the profile guard trusts `current_user = 'postgres'`, so any other postgres-owned SECURITY DEFINER function could bypass tenant isolation.
+- Never use `supabaseAdmin` to write `profiles.establishment_id` or `user_roles`; go through the controlled RPCs; why: service-role writes skip RLS and caller checks.
+- Invite acceptance requires a single-use hashed token, an expiry and a session whose email matches the invite; why: account creation alone does not prove email ownership.
+- Invite links are built server-side from the allowlist in `src/lib/app-origin.ts`; why: browser-supplied redirect URLs enable phishing redirects.

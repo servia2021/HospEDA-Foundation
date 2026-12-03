@@ -23,8 +23,9 @@ export type Database = {
           entity_id: string | null
           establishment_id: string | null
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -33,7 +34,7 @@ export type Database = {
           entity_id?: string | null
           establishment_id?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
         }
         Update: {
           action?: string
@@ -43,7 +44,7 @@ export type Database = {
           entity_id?: string | null
           establishment_id?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -62,22 +63,27 @@ export type Database = {
           created_at: string
           email: string
           establishment_id: string
+          expires_at: string | null
           id: string
           invited_by: string
           role: Database["public"]["Enums"]["app_role"]
           status: string
+          token_hash: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           accepted_user_id?: string | null
           created_at?: string
           email: string
           establishment_id: string
+          expires_at?: string | null
           id?: string
           invited_by: string
           role: Database["public"]["Enums"]["app_role"]
           status?: string
+          token_hash?: string | null
           updated_at?: string
         }
         Update: {
@@ -86,10 +92,12 @@ export type Database = {
           created_at?: string
           email?: string
           establishment_id?: string
+          expires_at?: string | null
           id?: string
           invited_by?: string
           role?: Database["public"]["Enums"]["app_role"]
           status?: string
+          token_hash?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -117,6 +125,7 @@ export type Database = {
           timezone: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           checkout_time?: string
@@ -158,6 +167,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
@@ -204,6 +214,7 @@ export type Database = {
           voided_at: string | null
           voided_by: string | null
         }
+        ComputedFields: never
         Insert: {
           amount_kz: number
           created_at?: string
@@ -260,6 +271,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           establishment_id?: string | null
@@ -299,6 +311,7 @@ export type Database = {
           nightly_price_kz: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -344,6 +357,7 @@ export type Database = {
           status: Database["public"]["Enums"]["room_status"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -404,6 +418,7 @@ export type Database = {
           units: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           actual_checkout_at?: string | null
           agreed_amount: number
@@ -480,6 +495,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           establishment_id: string
@@ -509,7 +525,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      current_establishment_id: { Args: never; Returns: string }
+      current_establishment_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       has_role: {
         Args: {
           _establishment_id: string
@@ -522,6 +541,7 @@ export type Database = {
         Args: { _establishment_id: string; _user_id: string }
         Returns: boolean
       }
+      op_accept_invite: { Args: { _token: string }; Returns: string }
       op_add_payment: {
         Args: {
           _amount: number
@@ -545,11 +565,25 @@ export type Database = {
         Args: { _reason: string; _stay_id: string }
         Returns: undefined
       }
+      op_create_establishment: {
+        Args: {
+          _address: string
+          _city: string
+          _currency: string
+          _name: string
+          _owner_name: string
+          _phone: string
+        }
+        Returns: string
+      }
       op_create_guest: {
         Args: { _document_ref: string; _full_name: string; _phone: string }
         Returns: string
       }
-      op_current_day_start: { Args: never; Returns: string }
+      op_current_day_start: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       op_extend_hourly_stay: {
         Args: {
           _payment_amount: number
@@ -574,9 +608,16 @@ export type Database = {
         Args: { _allow_debt: boolean; _stay_id: string }
         Returns: undefined
       }
-      op_manager_establishment: { Args: never; Returns: string }
+      op_manager_establishment: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       op_mark_room_ready: { Args: { _room_id: string }; Returns: undefined }
-      op_member_establishment: { Args: never; Returns: string }
+      op_member_establishment: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      op_remove_member: { Args: { _user_id: string }; Returns: undefined }
       op_set_room_maintenance: {
         Args: { _on: boolean; _room_id: string }
         Returns: undefined
