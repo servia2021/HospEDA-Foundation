@@ -28,4 +28,4 @@
 - [x] Invitation flaw follow-up reported. No further production database changes made.
 - [ ] Final profile protection ("0010") and real-database tests of accept invite / create establishment / remove member — wait for authorisation to change or write to the production database.
 - [x] Risk summary on each pending invitation in Equipa, written with AI Gateway, visible to Proprietário/Administrador (AI call checked with made-up invitations; not seen on screen — no pending invitations exist).
-- [ ] Owner/administrator confirmation of each risk summary — waits on the user's answer about what confirmation does; storing it needs a production database change.
+- [x] Owner/administrator must confirm the AI risk summary before an invitation is created (no database change; checked in the app up to the confirm button, without sending).

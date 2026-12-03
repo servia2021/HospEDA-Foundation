@@ -132,9 +132,14 @@ export const getTeamOverview = createServerFn({ method: "GET" })
     return { members, invites };
   });
 
-const inviteSchema = z.object({
+const inviteDraftSchema = z.object({
   email: z.string().trim().toLowerCase().email("Indique um email válido").max(160),
   role: assignableRole,
+});
+
+// O convite só é criado depois de o gestor confirmar o resumo de risco.
+const inviteSchema = inviteDraftSchema.extend({
+  riskConfirmed: z.literal(true, { message: "Confirme primeiro o resumo de risco." }),
 });
 
 export type InviteResult = {
@@ -157,6 +162,37 @@ async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+export type InviteRiskPreview = { summary: string | null; error: string | null };
+
+/** Resumo de risco de um convite ainda por criar, para o gestor confirmar. Não grava nada. */
+export const previewInviteRisk = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => inviteDraftSchema.parse(data))
+  .handler(async ({ context, data }): Promise<InviteRiskPreview> => {
+    const { supabase, userId } = context;
+    await requireManager({ supabase, userId });
+
+    const now = new Date();
+    const { summarizeInviteRisks } = await import("@/lib/invite-risk.server");
+    const result = await summarizeInviteRisks(
+      [
+        {
+          id: "novo",
+          email: data.email,
+          role: data.role,
+          createdAt: now.toISOString(),
+          expiresAt: new Date(now.getTime() + INVITE_TTL_DAYS * 86_400_000).toISOString(),
+        },
+      ],
+      now,
+    );
+    const summary = result.risks[0]?.summary ?? null;
+    return {
+      summary,
+      error: summary ? null : (result.error ?? "Não foi possível gerar o resumo de risco."),
+    };
+  });
 
 /**
  * Cria um convite com código de uso único e prazo.

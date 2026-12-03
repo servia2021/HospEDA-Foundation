@@ -16,3 +16,4 @@
 - Invite acceptance requires a single-use hashed token, an expiry and a session whose email matches the invite; why: account creation alone does not prove email ownership.
 - Invite links are built server-side from the allowlist in `src/lib/app-origin.ts`; why: browser-supplied redirect URLs enable phishing redirects.
 - AI Gateway calls live in `*.server.ts` helpers called from manager-checked server functions, and invite risk prompts receive only role, email domain and dates; why: full email addresses must not leave the app and prompts must stay server-side.
+- `inviteTeamMember` rejects input without `riskConfirmed: true`, set only by the risk review dialog; why: an invitation must not be created before a manager confirms its risk summary.

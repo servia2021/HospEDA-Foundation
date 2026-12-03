@@ -32,6 +32,7 @@ import {
   getInviteRiskSummaries,
   getTeamOverview,
   inviteTeamMember,
+  previewInviteRisk,
   removeTeamMember,
   updateTeamMemberRole,
   type TeamMember,
@@ -54,6 +55,7 @@ export function TeamSection() {
   const queryClient = useQueryClient();
   const fetchTeam = useServerFn(getTeamOverview);
   const invite = useServerFn(inviteTeamMember);
+  const preview = useServerFn(previewInviteRisk);
   const changeRole = useServerFn(updateTeamMemberRole);
   const remove = useServerFn(removeTeamMember);
   const cancel = useServerFn(cancelTeamInvite);
@@ -81,9 +83,26 @@ export function TeamSection() {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: TEAM_QUERY_KEY });
 
+  // Convite em revisão: o resumo de risco tem de ser confirmado antes de o convite ser criado.
+  const [review, setReview] = useState<{ email: string; role: AssignableRole } | null>(null);
+  const previewMutation = useMutation({
+    mutationFn: (draft: { email: string; role: AssignableRole }) => preview({ data: draft }),
+  });
+  const reviewSummary = previewMutation.data?.summary ?? null;
+  const reviewError = previewMutation.isError
+    ? errorText(previewMutation.error)
+    : (previewMutation.data?.error ?? null);
+  const startReview = (draft: { email: string; role: AssignableRole }) => {
+    setReview(draft);
+    previewMutation.reset();
+    previewMutation.mutate(draft);
+  };
+
   const inviteMutation = useMutation({
-    mutationFn: () => invite({ data: { email, role: newRole } }),
+    mutationFn: (draft: { email: string; role: AssignableRole }) =>
+      invite({ data: { ...draft, riskConfirmed: true } }),
     onSuccess: async (result) => {
+      setReview(null);
       setEmail("");
       setLastLink({ email: result.email, link: result.link });
       await refresh();
@@ -149,7 +168,7 @@ export function TeamSection() {
         className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem_auto] sm:items-end"
         onSubmit={(e) => {
           e.preventDefault();
-          inviteMutation.mutate();
+          startReview({ email, role: newRole });
         }}
       >
         <div className="space-y-1.5">
@@ -177,7 +196,7 @@ export function TeamSection() {
             </SelectContent>
           </Select>
         </div>
-        <Button type="submit" disabled={inviteMutation.isPending}>
+        <Button type="submit" disabled={inviteMutation.isPending || previewMutation.isPending}>
           {inviteMutation.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : (
@@ -329,6 +348,64 @@ export function TeamSection() {
           )}
         </>
       ) : null}
+
+      <AlertDialog
+        open={review !== null}
+        onOpenChange={(open) => !open && !inviteMutation.isPending && setReview(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmar convite</AlertDialogTitle>
+            <AlertDialogDescription>
+              {review ? `${review.email} · ${ROLE_LABELS[review.role]}` : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="rounded-xl bg-surface p-3 text-sm text-foreground">
+            {previewMutation.isPending ? (
+              <div className="space-y-2" aria-label="A avaliar o risco">
+                <Skeleton className="h-4 w-full rounded" />
+                <Skeleton className="h-4 w-2/3 rounded" />
+              </div>
+            ) : reviewSummary ? (
+              <p className="flex gap-2">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>
+                  <span className="font-semibold">Risco:</span> {reviewSummary}
+                </span>
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-destructive">
+                  {reviewError ?? "Não foi possível gerar o resumo de risco."}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => review && startReview(review)}
+                >
+                  Tentar novamente
+                </Button>
+              </div>
+            )}
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={inviteMutation.isPending}>Voltar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={!reviewSummary || inviteMutation.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (review && reviewSummary) inviteMutation.mutate(review);
+              }}
+            >
+              {inviteMutation.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : null}
+              Confirmar e convidar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
         <AlertDialogContent>
