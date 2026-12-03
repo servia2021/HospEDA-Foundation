@@ -15,3 +15,4 @@
 - Never use `supabaseAdmin` to write `profiles.establishment_id` or `user_roles`; go through the controlled RPCs; why: service-role writes skip RLS and caller checks.
 - Invite acceptance requires a single-use hashed token, an expiry and a session whose email matches the invite; why: account creation alone does not prove email ownership.
 - Invite links are built server-side from the allowlist in `src/lib/app-origin.ts`; why: browser-supplied redirect URLs enable phishing redirects.
+- AI Gateway calls live in `*.server.ts` helpers called from manager-checked server functions, and invite risk prompts receive only role, email domain and dates; why: full email addresses must not leave the app and prompts must stay server-side.

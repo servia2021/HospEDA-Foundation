@@ -23,3 +23,9 @@
 - [x] Cronómetro persistido, extensão, expiração, saída por horas liberta o quarto, auditoria, tempo real
 - [ ] Dashboard vivo, ensaio completo
 - [x] Dashboard com dados reais da Hospedagem (correção mínima)
+
+## Open — 2026-12-03
+- [x] Invitation flaw follow-up reported. No further production database changes made.
+- [ ] Final profile protection ("0010") and real-database tests of accept invite / create establishment / remove member — wait for authorisation to change or write to the production database.
+- [x] Risk summary on each pending invitation in Equipa, written with AI Gateway, visible to Proprietário/Administrador (AI call checked with made-up invitations; not seen on screen — no pending invitations exist).
+- [ ] Owner/administrator confirmation of each risk summary — waits on the user's answer about what confirmation does; storing it needs a production database change.

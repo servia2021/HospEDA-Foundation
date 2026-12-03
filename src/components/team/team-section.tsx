@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Mail, UserPlus, Users, Trash2, X } from "lucide-react";
+import { Loader2, Mail, ShieldAlert, UserPlus, Users, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,7 @@ import {
 import { ROLE_LABELS } from "@/lib/roles";
 import {
   cancelTeamInvite,
+  getInviteRiskSummaries,
   getTeamOverview,
   inviteTeamMember,
   removeTeamMember,
@@ -56,8 +57,22 @@ export function TeamSection() {
   const changeRole = useServerFn(updateTeamMemberRole);
   const remove = useServerFn(removeTeamMember);
   const cancel = useServerFn(cancelTeamInvite);
+  const fetchRisks = useServerFn(getInviteRiskSummaries);
 
   const team = useQuery({ queryKey: TEAM_QUERY_KEY, queryFn: () => fetchTeam(), retry: 1 });
+
+  // Um pedido por conjunto de convites; sem repetição automática (cada pedido é pago).
+  const inviteIds = (team.data?.invites ?? []).map((inv) => inv.id).join(",");
+  const risks = useQuery({
+    queryKey: ["invite-risks", inviteIds],
+    queryFn: () => fetchRisks(),
+    enabled: inviteIds.length > 0,
+    staleTime: Infinity,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const riskByInvite = new Map((risks.data?.risks ?? []).map((r) => [r.inviteId, r.summary]));
+  const risksFailed = risks.isError || Boolean(risks.data?.error);
 
   const [email, setEmail] = useState("");
   const [newRole, setNewRole] = useState<AssignableRole>("recepcionista");
@@ -269,14 +284,24 @@ export function TeamSection() {
             {team.data.invites.map((inv) => (
               <li
                 key={inv.id}
-                className="flex items-center gap-3 rounded-xl border border-dashed border-border px-3.5 py-3"
+                className="flex items-start gap-3 rounded-xl border border-dashed border-border px-3.5 py-3"
               >
-                <Mail className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-foreground">{inv.email}</p>
                   <p className="text-xs text-muted-foreground">
                     {ROLE_LABELS[inv.role]} · Pendente
                   </p>
+                  {risks.isFetching ? (
+                    <Skeleton className="mt-2 h-4 w-full max-w-sm rounded" />
+                  ) : riskByInvite.has(inv.id) ? (
+                    <p className="mt-2 flex gap-1.5 text-xs text-foreground">
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span>
+                        <span className="font-semibold">Risco:</span> {riskByInvite.get(inv.id)}
+                      </span>
+                    </p>
+                  ) : null}
                 </div>
                 <Button
                   variant="ghost"
@@ -289,6 +314,19 @@ export function TeamSection() {
               </li>
             ))}
           </ul>
+          {risksFailed && !risks.isFetching ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>{risks.data?.error ?? "Não foi possível gerar os resumos de risco."}</span>
+              <Button variant="outline" size="sm" onClick={() => risks.refetch()}>
+                Tentar novamente
+              </Button>
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Resumos de risco gerados por IA a partir do papel, do domínio do email e das datas do
+              convite.
+            </p>
+          )}
         </>
       ) : null}
 

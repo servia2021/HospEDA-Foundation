@@ -4,6 +4,7 @@ import { buildInviteLink, resolveAppOrigin } from "@/lib/app-origin";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isAppRole, type AppRole } from "@/lib/roles";
+import type { InviteRiskResult } from "@/lib/invite-risk.server";
 
 export type TeamMember = {
   userId: string;
@@ -218,6 +219,36 @@ export const acceptTeamInvite = createServerFn({ method: "POST" })
     const { error } = await context.supabase.rpc("op_accept_invite", { _token: data.token });
     if (error) throw new Error(error.message);
     return { ok: true as const };
+  });
+
+/**
+ * Resumo de risco de cada convite pendente, só para Proprietário/Administrador.
+ * Os convites são lidos aqui no servidor; o navegador não envia nenhum dado.
+ */
+export const getInviteRiskSummaries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<InviteRiskResult> => {
+    const { supabase, userId } = context;
+    const { establishmentId } = await requireManager({ supabase, userId });
+
+    const { data: rows, error } = await supabase
+      .from("establishment_invites")
+      .select("id, email, role, created_at, expires_at")
+      .eq("establishment_id", establishmentId)
+      .eq("status", "pendente")
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+
+    const { summarizeInviteRisks } = await import("@/lib/invite-risk.server");
+    return summarizeInviteRisks(
+      (rows ?? []).map((row) => ({
+        id: row.id,
+        email: row.email,
+        role: row.role as string,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+      })),
+    );
   });
 
 const changeRoleSchema = z.object({
